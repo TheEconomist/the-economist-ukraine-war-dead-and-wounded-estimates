@@ -123,5 +123,7 @@ date,estimate_low,estimate_high,estimate,type,source,source_url,country,"ignore 
 30/06/2026,125000,150000,,deaths,CSIS,https://www.csis.org/analysis/russian-blood-and-treasure-ballooning-costs-putins-war,ukraine,
 17/06/2026,1300000,1450000,,casualties,NATO officials (via media24),https://united24media.com/war-in-ukraine/russias-war-toll-hits-up-to-14-million-casualties-nato-says-19934,russia,
 17/06/2026,,,500000,deaths,NATO officials (via media24),https://united24media.com/war-in-ukraine/russias-war-toll-hits-up-to-14-million-casualties-nato-says-19934,russia,
+31/12/2025,,,530000,deaths,Meduza,https://meduza.io/en/feature/2026/11/23/more-than-700-000-russian-troops-died-in-the-war-in-ukraine-by-late-september-2026-meduza-and-mediazona-estimate,russia,
+30/09/2026,,,720000,deaths,Meduza,https://meduza.io/en/feature/2026/11/23/more-than-700-000-russian-troops-died-in-the-war-in-ukraine-by-late-september-2026-meduza-and-mediazona-estimate,russia,
 ,,,,,,,,
 ,,,,,,,,

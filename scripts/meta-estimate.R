@@ -40,9 +40,9 @@ if (max(casualties_via_mod$date, na.rm = TRUE) < Sys.Date() - 30*5 &&
   stop("No recent enough data available, declining update.")
 }
 
-# Source: Meduza/Mediazona, via email.
-# EDAssembled is killed plus missing presumed dead. The missing-presumed-dead
-# component is incomplete from July 2025 onward, so we exclude that period.
+# Source: Meduza/Mediazona, via email. EDAssembled includes missing presumed dead.
+# The November 2026 study found systematic undercounting from early 2025.
+# Keep complete ISO weeks through 2024. The main CSV has the revised totals.
 iso_week_start <- function(year, week) {
   jan4 <- ymd(paste0(year, "-01-04"))
   jan4 - days(wday(jan4, week_start = 1) - 1) + weeks(week - 1)
@@ -58,7 +58,7 @@ deaths_via_meduza <- read_csv('source-data/deaths-and-casualties-data/meduza_202
   ) %>%
   filter(
     !is.na(estimate),
-    date < as.Date('2025-07-01')
+    Year < 2025
   ) %>%
   arrange(date) %>%
   mutate(
@@ -76,7 +76,7 @@ ggplot(deaths_via_meduza, aes(x=date, y=estimate))+
   geom_line()+
   geom_line(aes(y=estimate_low))+
   geom_line(aes(y=estimate_high))+
-  labs(title = 'Check of Meduza data merge (EDAssembled cumulative, excluding incomplete H2 2025)', x='', y='')
+  labs(title = 'Cumulative Meduza/Mediazona weekly estimates through 2024', x='', y='')
 
 # 3. Construct two data sources -----------------------------------------------
 all <- all %>%
@@ -101,7 +101,8 @@ casualties_cumulative <- rbind(casualties_cumulative %>%
                                  select(-type, -`ignore for chart, data from warring parties`),
                                casualties_via_mod[, colnames(casualties_via_mod) %in% colnames(casualties_cumulative)])
 
-# Drop the "Mediazona; Meduza" data already in the main dataset
+# Exclude historical Mediazona/Meduza rows. The November 2026 totals use the
+# same "Meduza" source label as the weekly estimates.
 deaths_cumulative <- deaths_cumulative %>%
   filter(!grepl('^Mediazona; Meduza', source))
 

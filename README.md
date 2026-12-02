@@ -5,7 +5,7 @@
 ## Live estimates
 
 As of **2026-11-27**:
-- Estimated deaths: **369,000** to **831,000** (or, roughly **554,000**)
+- Estimated deaths: **519,000** to **1,009,000** (or, roughly **724,000**)
 - Estimated casualties: **1,456,000** to **2,199,000** (or, roughly **1,790,000**)
 
 <!-- ESTIMATES-END -->
@@ -22,6 +22,8 @@ From this GAM we derive daily point estimates, 95% confidence intervals and pred
 
 ## Limitations
 We do not have ground-truth data on Russian (or Ukrainian) losses in Ukraine. Instead, we provide an estimate-of-estimates, which should be interpreted with care. Our model infers what the total dead, and dead and wounded, might be if the underlying estimates are correct—but we cannot guarantee that they are. The precise timing of losses should be treated with special care.
+
+The deaths model uses Meduza and Mediazona’s weekly estimates through the last complete ISO week of 2024. Their November 2026 study found that the earlier series undercounted deaths among missing troops from early 2025. The model uses two revised cumulative totals, including deaths yet to be registered. The estimate of 530,000 by 31 December 2025 supersedes the earlier 350,000 for that date. The estimate of 720,000 by 30 September 2026 is provisional and could be higher. Both are entered as point estimates. [Joint study by Meduza and Mediazona](https://meduza.io/en/feature/2026/11/23/more-than-700-000-russian-troops-died-in-the-war-in-ukraine-by-late-september-2026-meduza-and-mediazona-estimate)
 
 ## Prerequisites
 - **R** ≥ 4.0  
