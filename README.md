@@ -4,9 +4,9 @@
 
 ## Live estimates
 
-As of **2026-12-05**:
-- Estimated deaths: **531,000** to **1,041,000** (or, roughly **744,000**)
-- Estimated casualties: **1,466,000** to **2,227,000** (or, roughly **1,807,000**)
+As of **2026-12-06**:
+- Estimated deaths: **532,000** to **1,043,000** (or, roughly **744,000**)
+- Estimated casualties: **1,421,000** to **2,232,000** (or, roughly **1,781,000**)
 
 <!-- ESTIMATES-END -->
 
