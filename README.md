@@ -5,7 +5,7 @@
 ## Live estimates
 
 As of **2026-12-08**:
-- Estimated deaths: **532,000** to **1,047,000** (or, roughly **747,000**)
+- Estimated deaths: **612,000** to **964,000** (or, roughly **768,000**)
 - Estimated casualties: **1,469,000** to **2,236,000** (or, roughly **1,812,000**)
 
 <!-- ESTIMATES-END -->
@@ -23,29 +23,41 @@ From this GAM we derive daily point estimates, 95% confidence intervals and pred
 ## Limitations
 We do not have ground-truth data on Russian (or Ukrainian) losses in Ukraine. Instead, we provide an estimate-of-estimates, which should be interpreted with care. Our model infers what the total dead, and dead and wounded, might be if the underlying estimates are correct—but we cannot guarantee that they are. The precise timing of losses should be treated with special care.
 
-The deaths model uses Meduza and Mediazona’s weekly estimates through the last complete ISO week of 2024. Their November 2026 study found that the earlier series undercounted deaths among missing troops from early 2025. The model uses two revised cumulative totals, including deaths yet to be registered. The estimate of 530,000 by 31 December 2025 supersedes the earlier 350,000 for that date. The estimate of 720,000 by 30 September 2026 is provisional and could be higher. Both are entered as point estimates. [Joint study by Meduza and Mediazona](https://meduza.io/en/feature/2026/11/23/more-than-700-000-russian-troops-died-in-the-war-in-ukraine-by-late-september-2026-meduza-and-mediazona-estimate)
+Our models combine estimates from many sources, including two that provide regular figures over time. For Russian casualties, we build a cumulative series from the UK Ministry of Defence’s monthly figures for average daily losses, which come without confidence intervals. For Russian deaths, we sum Meduza and Mediazona’s weekly estimates through 30 August 2026. Both series receive high weight because each contributes many observations to its respective model.
+
+Meduza and Mediazona provide confidence intervals for individual weeks. We cannot derive an interval for the cumulative death toll from those bounds alone because we do not know how errors are correlated across weeks. We therefore fit the model using their central estimates and plot the summed bounds for reference. This limitation matters most in the final 35 weeks, when Meduza and Mediazona rely on a different methodology with less precision. Our model gives these more uncertain estimates the same weight as earlier weeks. [Joint study by Meduza and Mediazona](https://meduza.io/en/feature/2026/11/23/more-than-700-000-russian-troops-died-in-the-war-in-ukraine-by-late-september-2026-meduza-and-mediazona-estimate)
+
+**Registered deaths.** Meduza and Mediazona identified registered military deaths in records from a claimed hack of Rosstat, Russia’s federal statistics agency. Each week, we use their cumulative count as a minimum for our estimate and each endpoint of its confidence and prediction intervals. The final count of 488,415 applies from the week ending 30 August 2026 onward.
+
+We use the Dutch military intelligence service (MIVD) figure of 500,000 Russian military deaths by 31 December 2025 as a point estimate. It is unclear whether MIVD intended the figure as a central estimate or a lower bound. [MIVD’s 2025 annual report, p. 8](https://www.rijksoverheid.nl/documenten/2026/04/22/openbaarjaarverslagmivd2025)
+
+## Acknowledgements
+We would like to thank [Meduza](https://meduza.io/en) and [Mediazona](https://en.zona.media/) for sharing the results of their November 2026 study, and previous studies.
 
 ## Prerequisites
-- **R** ≥ 4.0  
-- R packages: `tidyverse`, `lubridate`, `mgcv`, `scales`, `zoo` 
+- **R** ≥ 4.2
+- R packages: `tidyverse`, `lubridate`, `mgcv`, `scales`, `zoo`, `arrow`
+
+The December 2026 exports were fitted with `mgcv` 1.8-42.
 
 ## Data Layout
 ```
 
 scripts/
-└─ meta\_estimate.R
+└─ meta-estimate.R
 
-source-data/
+source-data/deaths-and-casualties-data/
 ├─ Soldier\_deaths\_casualties\_estimates.csv
 ├─ UK\_MoD\_monthly\_estimates.csv
 ├─ meduza\_2024.csv
 ├─ meduza\_2025\_weekly.csv
 ├─ meduza\_2026\_weekly.csv
+├─ Meduza-dec-2026.parquet
 ├─ meduza\_2026\_schema.txt
 ├─ strikes\_by\_location\_and\_day.csv
 └─ area\_assessed\_as\_controlled.csv
 
-output-data/
+output-data/tracker/
 ├─ meta-estimate-casualties.csv
 └─ meta-estimate-deaths.csv
 
@@ -56,11 +68,11 @@ plots/
 
 ## Usage
 ```bash
-Rscript scripts/meta_estimate.R
+Rscript scripts/meta-estimate.R
 ````
 
-* Halts if no data newer than 3 months is found
-* Generates CSVs in `output-data/` and plot in `plots/`
+* Halts if the latest observations in both the UK MoD series and the main estimates table are more than 150 days old
+* Generates CSVs in `output-data/tracker/` and plot in `plots/`
 
 ## Workflow
 
@@ -73,8 +85,8 @@ Rscript scripts/meta_estimate.R
 
 ## Outputs
 
-* `output-data/meta-estimate-casualties.csv`
-* `output-data/meta-estimate-deaths.csv`
+* `output-data/tracker/meta-estimate-casualties.csv`
+* `output-data/tracker/meta-estimate-deaths.csv`
 * `plots/meta-estimate.png`
 
 ## Licence

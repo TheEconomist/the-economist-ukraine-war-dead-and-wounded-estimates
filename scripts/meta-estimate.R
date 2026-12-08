@@ -20,6 +20,8 @@ all <- read_csv('source-data/deaths-and-casualties-data/Soldier deaths_casualtie
   mutate(date = as.Date(date, format = '%d/%m/%Y'),
          source = ifelse(source == 'UK Ministry of Defence', 'UK MoD', source)) %>%
   mutate(source = ifelse(source == 'Pentagon leak', 'US DoD', source))
+# Keep the MIVD source-table note out of the agency name used for grouping.
+all$source <- sub(' [(]MIVD;.*$', ' (MIVD)', all$source)
 all$source_id <- paste0('all_df_', all$source, '_', seq_len(nrow(all)))
 
 casualties_via_mod <- read_csv('source-data/deaths-and-casualties-data/Soldier deaths_casualties in Ukraine - uk mod month-by-month estimates.csv') %>%
@@ -40,43 +42,43 @@ if (max(casualties_via_mod$date, na.rm = TRUE) < Sys.Date() - 30*5 &&
   stop("No recent enough data available, declining update.")
 }
 
-# Source: Meduza/Mediazona, via email. EDAssembled includes missing presumed dead.
-# The November 2026 study found systematic undercounting from early 2025.
-# Keep complete ISO weeks through 2024. The main CSV has the revised totals.
-iso_week_start <- function(year, week) {
-  jan4 <- ymd(paste0(year, "-01-04"))
-  jan4 - days(wday(jan4, week_start = 1) - 1) + weeks(week - 1)
-}
+# Weekly increments are dated by week of death. Apply them at the end of the week.
+meduza_weekly <- arrow::read_parquet(
+  'source-data/deaths-and-casualties-data/Meduza-dec-2026.parquet',
+  col_select = c('WeekStart', 'Source', 'Estimate', 'EstimateLow', 'EstimateHigh', 'Visible')
+) %>%
+  arrange(WeekStart) %>%
+  mutate(date = WeekStart + 6L)
+stopifnot(
+  nrow(meduza_weekly) > 0,
+  meduza_weekly$WeekStart[1] == floor_date(invasion_start, 'week', week_start = 1),
+  all(diff(as.numeric(meduza_weekly$WeekStart)) == 7),
+  all(!is.na(meduza_weekly$Source)),
+  all(vapply(meduza_weekly[c('Visible', 'Estimate', 'EstimateLow', 'EstimateHigh')],
+             function(x) all(is.finite(x) & x >= 0), logical(1))),
+  all(meduza_weekly$EstimateLow <= meduza_weekly$EstimateHigh)
+)
 
-deaths_via_meduza <- read_csv('source-data/deaths-and-casualties-data/meduza_2026_weekly.csv') %>%
-  mutate(
-    date = iso_week_start(Year, Week),
-    date = if_else(date == as.Date('2022-02-21'), invasion_start, date),
-    estimate = EDAssembled,
-    estimate_low = EDAssembledLow,
-    estimate_high = EDAssembledHigh
-  ) %>%
-  filter(
-    !is.na(estimate),
-    Year < 2025
-  ) %>%
-  arrange(date) %>%
-  mutate(
-    estimate = cumsum(estimate),
-    estimate_low = cumsum(estimate_low),
-    estimate_high = cumsum(estimate_high),
+# Visible counts deaths already in the registry, including during forecast weeks.
+meduza_floor <- meduza_weekly %>%
+  transmute(date, minimum = cumsum(Visible))
+
+# Accumulate across source transitions, including the weeks with forecast MIA.
+meduza_estimates <- meduza_weekly %>%
+  transmute(
+    date,
+    source = 'Meduza',
     country = 'russia',
-    source = 'Meduza'
+    source_id = paste0('deaths_via_meduza_', gsub(' ', '', tolower(Source), fixed = TRUE), '_', WeekStart),
+    estimate = cumsum(Estimate),
+    # Keep the two published bounds for plotting and the raw export.
+    estimate_low = cumsum(EstimateLow),
+    estimate_high = cumsum(EstimateHigh)
   )
 
-deaths_via_meduza$source_id <- paste0('deaths_via_meduza_assembled_', seq_len(nrow(deaths_via_meduza)))
-
-# Inspect that this works
-ggplot(deaths_via_meduza, aes(x=date, y=estimate))+
-  geom_line()+
-  geom_line(aes(y=estimate_low))+
-  geom_line(aes(y=estimate_high))+
-  labs(title = 'Cumulative Meduza/Mediazona weekly estimates through 2024', x='', y='')
+ggplot(meduza_estimates, aes(x = date, y = estimate)) +
+  geom_line() +
+  labs(title = 'Cumulative Meduza/Mediazona weekly deaths estimates', x = '', y = '')
 
 # 3. Construct two data sources -----------------------------------------------
 all <- all %>%
@@ -101,16 +103,18 @@ casualties_cumulative <- rbind(casualties_cumulative %>%
                                  select(-type, -`ignore for chart, data from warring parties`),
                                casualties_via_mod[, colnames(casualties_via_mod) %in% colnames(casualties_cumulative)])
 
-# Exclude historical Mediazona/Meduza rows. The November 2026 totals use the
-# same "Meduza" source label as the weekly estimates.
+# The December weekly series replaces the older joint estimates and the two
+# headline totals from the November 2026 study in the manual source table.
 deaths_cumulative <- deaths_cumulative %>%
-  filter(!grepl('^Mediazona; Meduza', source))
+  filter(
+    !grepl('^Mediazona; Meduza', source),
+    !(source == 'Meduza' & date %in% as.Date(c('2025-12-31', '2026-09-30')))
+  )
 
-# Merge in Meduza data:
-deaths_cumulative <- rbind(deaths_cumulative[, intersect(colnames(deaths_cumulative),
-                                                         colnames(deaths_via_meduza))],
-                           deaths_via_meduza[, intersect(colnames(deaths_cumulative),
-                                                         colnames(deaths_via_meduza))])
+deaths_cumulative <- bind_rows(
+  select(deaths_cumulative, all_of(names(meduza_estimates))),
+  meduza_estimates
+)
 
 # Finally, transfer both datasets to long format: we take lower, upper, and central estimates as our prediction target. This is not perfect: for a small number of sources we only have a lower bound.
 casualties_cumulative <- casualties_cumulative %>%
@@ -193,12 +197,17 @@ deaths_cumulative <- deaths_cumulative %>%
   group_by(source_id) %>%
   mutate(weight = 1 / sum(!is.na(estimate))) %>%
   ungroup() %>%
-  mutate(days_since_invasion = as.numeric(date - min(date)))
+  mutate(
+    weight = if_else(source_id %in% meduza_estimates$source_id,
+                     as.numeric(estimate_type == 'estimate'), weight),
+    days_since_invasion = as.numeric(date - min(date))
+  )
 
 # 5. Generate GAM prediction for both casualties and deaths based on day of the war alone. We will model the residuals of this using our covariates. This is important because in this way can project forward in time rigorously  ---------------------------------------
 generate_gam_prediction <- function(estimate_df = casualties_cumulative,
                                     pred_df = covars_cumulative,
                                     gtitle = "Casualties",
+                                    weekly_floor = NULL,
                                     gam_formula = estimate ~
 
                                       # baseline trend using days since invasion
@@ -219,7 +228,7 @@ generate_gam_prediction <- function(estimate_df = casualties_cumulative,
   library(mgcv)
   gam_model <- gam(
     formula = gam_formula,
-    data    = estimate_df,
+    data    = filter(estimate_df, weight > 0),
     weights = weight,
     family  = tw(link = "log"),
     method  = "REML",
@@ -328,6 +337,14 @@ generate_gam_prediction <- function(estimate_df = casualties_cumulative,
     predictions[, i] <- cummax(predictions[, i])
   }
 
+  if (!is.null(weekly_floor)) {
+    # Before the first complete week the floor is zero. After the last
+    # complete week the last cumulative total continues to apply.
+    floor_index <- findInterval(predictions$date, weekly_floor$date)
+    minimum <- c(0, weekly_floor$minimum)[floor_index + 1L]
+    predictions <- predictions %>%
+      mutate(across(c(fit, ci_lower, ci_upper, pi_low, pi_high), ~ pmax(.x, minimum)))
+  }
 
   p <- ggplot(predictions, aes(x = date)) +
     geom_ribbon(aes(ymin = pi_low, ymax = pi_high), alpha = 0.2) +
@@ -353,7 +370,8 @@ gam_casualties <- generate_gam_prediction(estimate_df = casualties_cumulative, g
          country = 'russia')
 
 # Deaths:
-gam_deaths <- generate_gam_prediction(estimate_df = deaths_cumulative, gtitle='Deaths') %>%
+gam_deaths <- generate_gam_prediction(estimate_df = deaths_cumulative, gtitle='Deaths',
+                                      weekly_floor = meduza_floor) %>%
   mutate(type = 'deaths',
          country = 'russia')
 
@@ -397,30 +415,55 @@ write_csv(gam_deaths %>% arrange(desc(date)), 'output-data/tracker/meta-estimate
 
 # Export chart
 library(scales)
-ggplot(gam_casualties, aes(x = date)) +
+rosstat_label <- "Soldier deaths registered by August 28, 2026,\nin records from claimed Rosstat hack"
+method_note <- "*Meta-estimate based on trends in war intensity, territory shifts and\ncredible open-source and intelligence assessments"
+note_style <- element_text(size = 9, lineheight = 1.1, colour = '#4d4d4d', hjust = 0)
+tracker_plot <- ggplot(gam_casualties, aes(x = date)) +
   geom_ribbon(aes(ymin = pi_low, ymax = pi_high), alpha = 0.2) +
   geom_ribbon(aes(ymin = ci_lower, ymax = ci_upper), fill = "steelblue", alpha = 0.3) +
-  geom_line(aes(y = estimate), color = "steelblue", size = 1) +
-  geom_point(data=casualties_cumulative, aes(x=date, y=estimate), color='steelblue', alpha = 0.5)+
+  geom_line(aes(y = estimate, colour = 'Casualties'), linewidth = 1) +
+  geom_point(data = casualties_cumulative, aes(y = estimate), colour = 'steelblue', alpha = 0.5, na.rm = TRUE) +
 
   geom_ribbon(data = gam_deaths, aes(ymin = pi_low, ymax = pi_high), alpha = 0.2) +
   geom_ribbon(data = gam_deaths, aes(ymin = ci_lower, ymax = ci_upper), fill = "darkblue", alpha = 0.3) +
-  geom_line(data = gam_deaths, aes(y = estimate), color = "darkblue", size = 1) +
-  geom_point(data=deaths_cumulative, aes(x=date, y=estimate), color='darkblue', alpha = 0.5) +
+  geom_line(data = gam_deaths, aes(y = estimate, colour = 'Deaths'), linewidth = 1) +
+  geom_point(data = deaths_cumulative, aes(y = estimate), colour = 'darkblue', alpha = 0.5, na.rm = TRUE) +
+  geom_step(data = meduza_floor, aes(y = minimum, linetype = rosstat_label),
+            colour = '#666666', linewidth = 0.75, key_glyph = 'path') +
+  scale_colour_manual(
+    name = NULL,
+    values = c('Casualties' = 'steelblue', 'Deaths' = 'darkblue')
+  ) +
+  scale_linetype_manual(
+    name = NULL, values = 'dotted',
+    guide = guide_legend(position = 'bottom', theme = theme(legend.text = note_style))
+  ) +
 
   labs(
-    title = paste0("Predicted Russian casualties and deaths: mean ±95% CI (darker) and 95% PI (lighter)"),
-    subtitle = 'Dots = data. Dark blue = deaths, light blue = casualties. Narrow band is confidence interval, wide is prediction interval',
+    title = "Predicted Russian casualties and deaths*",
+    subtitle = "Solid lines show the mean. Darker bands show 95% confidence intervals and lighter bands show 95% prediction intervals.",
+    caption = expression("Source:" ~ italic("The Economist")),
     y     = "",
     x     = ""
   ) +
   theme_minimal() +
   theme(
+    legend.position = 'top',
+    legend.justification = 'left',
+    legend.justification.bottom = 'right',
+    plot.caption = element_text(hjust = 0, colour = '#4d4d4d'),
     panel.background = element_rect(fill = "white"),  # White background for the plot panel
     plot.background = element_rect(fill = "white")   # White background for the entire plot
   )+
   scale_y_continuous(labels = label_comma())
-ggsave('plots/meta-estimate.png', width = 12, height = 8)
+# Share the bottom legend row so both two-line notes align above the source.
+tracker_layout <- ggplotGrob(tracker_plot)
+footer <- subset(tracker_layout$layout, name == 'guide-box-bottom')
+tracker_layout <- gtable::gtable_add_grob(
+  tracker_layout, element_grob(note_style, label = method_note, x = 0, y = 0.5, vjust = 0.5),
+  t = footer$t, l = footer$l, r = footer$r
+)
+ggsave('plots/meta-estimate.png', plot = tracker_layout, width = 12, height = 8)
 
 # Add a column to identify the source of the data (deaths or casualties)
 deaths_cumulative <- deaths_cumulative %>%
@@ -437,19 +480,19 @@ write_csv(raw_data, 'output-data/tracker/raw_estimates.csv')
 
 # Combine the data, filter out NAs in 'estimate', and select 'source' and 'source_type'
 combined_data <- rbind(deaths_cumulative, casualties_cumulative) %>%
-  filter(!is.na(estimate)) %>%
-  select(source, source_type, weight)
+  filter(!is.na(estimate), weight > 0) %>%
+  select(source, source_type, source_id)
 
 # Create a table counting the occurrences for each source
 source_count <- combined_data %>%
   group_by(source, source_type) %>%
-  summarise(count = sum(weight)) %>%
+  summarise(count = n_distinct(source_id)) %>%
   spread(key = source_type, value = count, fill = 0)
 
 # Create the overall count for each source
 overall_count <- combined_data %>%
   group_by(source) %>%
-  summarise(Overall = sum(weight))
+  summarise(Overall = n_distinct(source_id))
 
 # Merge overall count with deaths and casualties counts
 final_table <- source_count %>%
