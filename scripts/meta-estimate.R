@@ -71,7 +71,7 @@ meduza_estimates <- meduza_weekly %>%
     country = 'russia',
     source_id = paste0('deaths_via_meduza_', gsub(' ', '', tolower(Source), fixed = TRUE), '_', WeekStart),
     estimate = cumsum(Estimate),
-    # Keep the two published bounds for plotting and the raw export.
+    # Keep the two published bounds for the raw export.
     estimate_low = cumsum(EstimateLow),
     estimate_high = cumsum(EstimateHigh)
   )
@@ -427,7 +427,8 @@ tracker_plot <- ggplot(gam_casualties, aes(x = date)) +
   geom_ribbon(data = gam_deaths, aes(ymin = pi_low, ymax = pi_high), alpha = 0.2) +
   geom_ribbon(data = gam_deaths, aes(ymin = ci_lower, ymax = ci_upper), fill = "darkblue", alpha = 0.3) +
   geom_line(data = gam_deaths, aes(y = estimate, colour = 'Deaths'), linewidth = 1) +
-  geom_point(data = deaths_cumulative, aes(y = estimate), colour = 'darkblue', alpha = 0.5, na.rm = TRUE) +
+  geom_point(data = filter(deaths_cumulative, source != 'Meduza' | estimate_type == 'estimate'),
+             aes(y = estimate), colour = 'darkblue', alpha = 0.5, na.rm = TRUE) +
   geom_step(data = meduza_floor, aes(y = minimum, linetype = rosstat_label),
             colour = '#666666', linewidth = 0.75, key_glyph = 'path') +
   scale_colour_manual(
