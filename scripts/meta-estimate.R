@@ -203,7 +203,56 @@ deaths_cumulative <- deaths_cumulative %>%
     days_since_invasion = as.numeric(date - min(date))
   )
 
-# 5. Generate GAM prediction for both casualties and deaths based on day of the war alone. We will model the residuals of this using our covariates. This is important because in this way can project forward in time rigorously  ---------------------------------------
+# A floor on cumulative deaths alone can still leave a week's increase below
+# the deaths registered for that week. Project the excess over the registry
+# onto a non-decreasing series at Sunday closes, fixing the latest total.
+adjust_weekly_deaths <- function(predictions, minimum) {
+  dates <- predictions$date
+  total <- predictions$fit
+  stopifnot(length(minimum) == length(total), all(is.finite(total)),
+            all(diff(total) >= 0), all(total >= minimum))
+
+  # Include the latest day even if the current week is incomplete.
+  ends <- unique(c(which(wday(dates, week_start = 1) == 7L), length(dates)))
+  if (length(ends) == 1L) return(predictions)
+  excess <- total[ends] - minimum[ends]
+  final <- tail(excess, 1)
+  fitted <- isoreg(head(excess, -1))$yf
+  target <- minimum[ends] + c(pmin(final, pmax(0, fitted)), final)
+  # Leave untouched weeks bit-for-bit identical despite isoreg rounding.
+  changed <- abs(target - total[ends]) >= 1e-6
+  target[!changed] <- total[ends][!changed]
+
+  # Rescale daily increments within each changed week. Only a completely
+  # flat week lacks daily shares, in which case split its increase evenly.
+  adjusted <- total
+  starts <- c(1L, head(ends, -1) + 1L)
+  before <- c(0, head(total[ends], -1))
+  new_before <- c(0, head(target, -1))
+  for (i in which(changed | before != new_before)) {
+    days <- seq.int(starts[i], ends[i])
+    increase <- total[ends[i]] - before[i]
+    share <- if (increase > 0) {
+      (total[days] - before[i]) / increase
+    } else {
+      seq_along(days) / length(days)
+    }
+    adjusted[days] <- new_before[i] + share * (target[i] - new_before[i])
+    adjusted[ends[i]] <- target[i]
+  }
+  stopifnot(all(diff(adjusted) >= -1e-6),
+            all(diff(c(0, adjusted[ends] - minimum[ends])) >= -1e-6),
+            tail(adjusted, 1) == tail(total, 1))
+
+  # Keep the original cumulative bands unless a boundary would exclude
+  # the adjusted point estimate. These are not intervals for weekly changes.
+  predictions %>%
+    mutate(fit = adjusted,
+           ci_lower = pmin(ci_lower, fit), ci_upper = pmax(ci_upper, fit),
+           pi_low = pmin(pi_low, fit), pi_high = pmax(pi_high, fit))
+}
+
+# 5. Generate GAM predictions for casualties and deaths -----------------------
 generate_gam_prediction <- function(estimate_df = casualties_cumulative,
                                     pred_df = covars_cumulative,
                                     gtitle = "Casualties",
@@ -338,12 +387,12 @@ generate_gam_prediction <- function(estimate_df = casualties_cumulative,
   }
 
   if (!is.null(weekly_floor)) {
-    # Before the first complete week the floor is zero. After the last
-    # complete week the last cumulative total continues to apply.
+    # The registry floor stays constant after the last reported Sunday.
     floor_index <- findInterval(predictions$date, weekly_floor$date)
     minimum <- c(0, weekly_floor$minimum)[floor_index + 1L]
     predictions <- predictions %>%
-      mutate(across(c(fit, ci_lower, ci_upper, pi_low, pi_high), ~ pmax(.x, minimum)))
+      mutate(across(c(fit, ci_lower, ci_upper, pi_low, pi_high), ~ pmax(.x, minimum))) %>%
+      adjust_weekly_deaths(minimum)
   }
 
   p <- ggplot(predictions, aes(x = date)) +
@@ -442,7 +491,7 @@ tracker_plot <- ggplot(gam_casualties, aes(x = date)) +
 
   labs(
     title = "Predicted Russian casualties and deaths*",
-    subtitle = "Solid lines show the mean. Darker bands show 95% confidence intervals and lighter bands show 95% prediction intervals.",
+    subtitle = "Solid lines show central estimates. Darker bands show 95% confidence intervals and lighter bands show 95% prediction intervals.",
     caption = expression("Source:" ~ italic("The Economist")),
     y     = "",
     x     = ""

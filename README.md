@@ -29,6 +29,10 @@ Meduza and Mediazona provide confidence intervals for individual weeks. We canno
 
 **Registered deaths.** Meduza and Mediazona identified registered military deaths in records from a claimed hack of Rosstat, Russia’s federal statistics agency. Each week, we use their cumulative count as a minimum for our estimate and each endpoint of its confidence and prediction intervals. The final count of 488,415 applies from the week ending 30 August 2026 onward.
 
+We also require estimated deaths in each week to be at least the number registered for that week of death. We subtract cumulative registered deaths from our cumulative estimate at each Sunday close, use isotonic regression to make the difference non-decreasing and add the registered deaths back. This keeps the latest total fixed, including in a partial week. It imposes no penalty on sharp changes in weekly deaths. Within each adjusted week we preserve the original daily shares, splitting the total evenly if the original week had no increase.
+
+This adjustment applies only to deaths. We retain the original cumulative confidence and prediction intervals, extending a bound only where needed to include the adjusted estimate. These bands do not measure uncertainty in weekly deaths.
+
 We use the Dutch military intelligence service (MIVD) figure of 500,000 Russian military deaths by 31 December 2025 as a point estimate. It is unclear whether MIVD intended the figure as a central estimate or a lower bound. [MIVD’s 2025 annual report, p. 8](https://www.rijksoverheid.nl/documenten/2026/04/22/openbaarjaarverslagmivd2025)
 
 ## Acknowledgements
@@ -80,7 +84,7 @@ Rscript scripts/meta-estimate.R
 2. **Merge** estimates (deaths vs. casualties)
 3. **Load covariates** (fires, cloud cover, territory changes)
 4. **Fit GAM** with splines & tensor terms
-5. **Predict** through today, calculate 95 % CI & PI
+5. **Predict** through today, calculate cumulative intervals and apply the weekly registry constraint to deaths
 6. **Export** CSVs & save plot
 
 ## Outputs
